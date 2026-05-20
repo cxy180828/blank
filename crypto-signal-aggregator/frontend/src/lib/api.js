@@ -7,6 +7,15 @@ const api = axios.create({
   timeout: 30000
 });
 
+// 请求拦截器：自动附加 Auth Token
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem('auth_token') || import.meta.env.VITE_AUTH_TOKEN || '';
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
 // === 信号 ===
 export const getSignals = (params) => api.get('/signals', { params });
 export const getCoinSignals = (coin) => api.get(`/signals/coin/${coin}`);

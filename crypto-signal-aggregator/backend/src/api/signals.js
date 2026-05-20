@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { messageHash } from '../db/index.js';
 
 export function signalRoutes(db, aggregator) {
   const router = Router();
@@ -46,9 +47,10 @@ export function signalRoutes(db, aggregator) {
     }
 
     const now = Date.now();
+    const hash = messageHash(coin.toUpperCase(), 'manual', message || '');
     const stmt = db.prepare(`
-      INSERT INTO signals (coin, source_name, source_type, message, push_price, direction, created_at, received_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT OR IGNORE INTO signals (coin, source_name, source_type, message, message_hash, push_price, direction, created_at, received_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const result = stmt.run(
@@ -56,11 +58,16 @@ export function signalRoutes(db, aggregator) {
       source_name,
       source_type || 'manual',
       message || '',
+      hash,
       push_price || null,
       direction || 'neutral',
       now,
       now
     );
+
+    if (result.changes === 0) {
+      return res.json({ message: '信号已存在（重复）' });
+    }
 
     // 通知聚合器
     aggregator.onNewSignal({

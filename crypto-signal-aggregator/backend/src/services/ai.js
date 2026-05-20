@@ -6,19 +6,35 @@ import { getKlineData } from './price.js';
 /**
  * AI分析引擎 - 多模型适配器
  * 支持: DeepSeek, OpenAI, Claude, 自定义中转站
+ * 优先读数据库配置，fallback 到环境变量
  */
 export class AIEngine {
-  constructor() {
-    this.provider = process.env.AI_PROVIDER || 'deepseek';
+  constructor(db) {
+    this.db = db || null;
+  }
+
+  /**
+   * 从数据库读取配置值，fallback到默认值
+   */
+  _getDbConfig(key, fallback = null) {
+    if (!this.db) return fallback;
+    try {
+      const row = this.db.prepare('SELECT value FROM ai_config WHERE key = ?').get(key);
+      if (row && row.value) {
+        try { return JSON.parse(row.value); } catch { return row.value; }
+      }
+    } catch { }
+    return fallback;
   }
 
   /**
    * 获取当前使用的AI配置
+   * 优先级：数据库 > 环境变量 > 默认值
    */
   getConfig() {
-    const provider = this.provider;
+    const provider = this._getDbConfig('ai_provider', process.env.AI_PROVIDER || 'deepseek');
 
-    const configs = {
+    const envConfigs = {
       deepseek: {
         apiKey: process.env.DEEPSEEK_API_KEY,
         baseUrl: process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com',
@@ -45,7 +61,19 @@ export class AIEngine {
       }
     };
 
-    return configs[provider] || configs.deepseek;
+    const base = envConfigs[provider] || envConfigs.deepseek;
+
+    // 数据库配置覆盖环境变量
+    const dbApiKey = this._getDbConfig('ai_api_key');
+    const dbBaseUrl = this._getDbConfig('ai_base_url');
+    const dbModel = this._getDbConfig('ai_model');
+
+    return {
+      apiKey: dbApiKey || base.apiKey,
+      baseUrl: dbBaseUrl || base.baseUrl,
+      model: dbModel || base.model,
+      type: provider === 'claude' ? 'anthropic' : 'openai-compatible'
+    };
   }
 
   /**
@@ -56,7 +84,8 @@ export class AIEngine {
     const proxyConfig = getAxiosProxyConfig();
 
     if (!config.apiKey) {
-      throw new Error(`AI Provider "${this.provider}" 的 API Key 未配置`);
+      const provider = this._getDbConfig('ai_provider', process.env.AI_PROVIDER || 'deepseek');
+      throw new Error(`AI Provider "${provider}" 的 API Key 未配置`);
     }
 
     if (config.type === 'anthropic') {

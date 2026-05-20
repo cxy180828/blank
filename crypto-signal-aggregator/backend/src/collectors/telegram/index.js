@@ -3,8 +3,11 @@ import { StringSession } from 'telegram/sessions/index.js';
 import { NewMessage } from 'telegram/events/index.js';
 import { logger } from '../../utils/logger.js';
 import { extractCoinSignals } from './parser.js';
+import { messageHash } from '../../db/index.js';
 
 let client = null;
+let monitoredChats = new Set();
+let monitorReloadInterval = null;
 
 /**
  * 启动 Telegram Userbot 采集器
@@ -61,16 +64,15 @@ export async function startTelegramCollector(db, aggregator) {
 
   if (sources.length === 0) {
     logger.warn('没有配置 Telegram 监听群，请在设置页面添加');
-    // 仍然监听所有群（后续可以过滤）
   }
 
   // 构建监听群ID集合
-  const monitoredChats = new Set(
-    sources.map(s => {
-      const config = JSON.parse(s.config || '{}');
-      return config.chatId;
-    }).filter(Boolean)
-  );
+  reloadMonitoredChats(db);
+
+  // #5 热重载：每60秒重新加载数据源列表
+  monitorReloadInterval = setInterval(() => {
+    reloadMonitoredChats(db);
+  }, 60000);
 
   // 监听新消息
   client.addEventHandler(async (event) => {
@@ -101,22 +103,27 @@ export async function startTelegramCollector(db, aggregator) {
 
       const now = Date.now();
       const insertStmt = db.prepare(`
-        INSERT INTO signals (coin, source_name, source_type, source_id, message, push_price, direction, created_at, received_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT OR IGNORE INTO signals (coin, source_name, source_type, source_id, message, message_hash, push_price, direction, created_at, received_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
 
       for (const signal of signals) {
-        insertStmt.run(
+        const hash = messageHash(signal.coin, chatId, message.text);
+        const result = insertStmt.run(
           signal.coin,
           chatName,
           'telegram',
           chatId,
-          message.text.substring(0, 500), // 截断过长消息
+          message.text.substring(0, 500),
+          hash,
           signal.price || null,
           signal.direction || 'neutral',
           now,
           now
         );
+
+        // 如果是重复信号（被IGNORE了），跳过通知
+        if (result.changes === 0) continue;
 
         // 通知聚合器
         aggregator.onNewSignal({
@@ -144,6 +151,28 @@ export async function startTelegramCollector(db, aggregator) {
  */
 export function getTelegramClient() {
   return client;
+}
+
+/**
+ * 获取监听热重载interval（用于关机清理）
+ */
+export function getMonitorReloadInterval() {
+  return monitorReloadInterval;
+}
+
+/**
+ * 重新加载监听群列表（热重载）
+ */
+function reloadMonitoredChats(db) {
+  const sources = db.prepare(
+    "SELECT * FROM sources WHERE type = 'telegram' AND enabled = 1"
+  ).all();
+
+  monitoredChats.clear();
+  sources.forEach(s => {
+    const config = JSON.parse(s.config || '{}');
+    if (config.chatId) monitoredChats.add(config.chatId);
+  });
 }
 
 /**

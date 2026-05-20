@@ -3,7 +3,7 @@ import { AIEngine } from '../services/ai.js';
 
 export function aiRoutes(db, aggregator) {
   const router = Router();
-  const aiEngine = new AIEngine();
+  const aiEngine = new AIEngine(db);
 
   // 分析某个币
   router.post('/analyze/:coin', async (req, res) => {

@@ -1,8 +1,17 @@
 import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 
 const DB_PATH = process.env.DB_PATH || './data/signals.db';
+
+/**
+ * 生成消息去重hash
+ */
+export function messageHash(coin, sourceId, message) {
+  const content = `${coin}:${sourceId}:${(message || '').substring(0, 200)}`;
+  return crypto.createHash('md5').update(content).digest('hex');
+}
 
 export function initDatabase() {
   // 确保数据目录存在
@@ -26,6 +35,7 @@ export function initDatabase() {
       source_type TEXT NOT NULL,             -- telegram / website
       source_id TEXT,                        -- 群ID或网站标识
       message TEXT,                          -- 原始消息内容
+      message_hash TEXT,                     -- 消息去重hash
       push_price REAL,                       -- 推送时价格
       direction TEXT,                        -- up/down/neutral
       created_at INTEGER NOT NULL,           -- 信号时间戳(ms)
@@ -105,6 +115,8 @@ export function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_signals_created ON signals(created_at);
     CREATE INDEX IF NOT EXISTS idx_signals_source ON signals(source_name);
     CREATE INDEX IF NOT EXISTS idx_positions_status ON simulated_positions(status);
+    -- 去重索引：同一来源同一消息5分钟内不重复插入
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_signals_dedup ON signals(message_hash, source_id);
   `);
 
   return db;

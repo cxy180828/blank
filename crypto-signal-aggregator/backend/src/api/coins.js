@@ -6,15 +6,22 @@ export function coinRoutes(db, aggregator) {
   // 获取所有币种聚合数据（排行榜）
   router.get('/', (req, res) => {
     const { sort = 'total_mentions', order = 'desc', limit = 50 } = req.query;
-    const allowedSorts = ['total_mentions', 'source_count', 'ai_score', 'price_change_pct', 'last_seen_at'];
-    const sortField = allowedSorts.includes(sort) ? sort : 'total_mentions';
+    // 使用Map防止SQL注入（只允许预定义的字段名）
+    const SORT_MAP = {
+      'total_mentions': 'total_mentions',
+      'source_count': 'source_count',
+      'ai_score': 'ai_score',
+      'price_change_pct': 'price_change_pct',
+      'last_seen_at': 'last_seen_at'
+    };
+    const sortField = SORT_MAP[sort] || 'total_mentions';
     const sortOrder = order === 'asc' ? 'ASC' : 'DESC';
 
     const coins = db.prepare(`
       SELECT * FROM coin_aggregations
       ORDER BY ${sortField} ${sortOrder}
       LIMIT ?
-    `).all(Number(limit));
+    `).all(Number(limit) || 50);
 
     res.json({ coins });
   });

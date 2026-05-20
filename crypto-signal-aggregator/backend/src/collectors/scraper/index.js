@@ -2,6 +2,7 @@ import puppeteer from 'puppeteer';
 import { logger } from '../../utils/logger.js';
 import { getPuppeteerProxyArgs } from '../../utils/proxy.js';
 import { extractCoinSignals } from '../telegram/parser.js';
+import { messageHash } from '../../db/index.js';
 
 let browser = null;
 const scraperJobs = new Map(); // 存储各网站的爬虫定时器
@@ -62,22 +63,27 @@ function startScrapingJob(source, config, db, aggregator) {
       if (signals.length > 0) {
         const now = Date.now();
         const insertStmt = db.prepare(`
-          INSERT INTO signals (coin, source_name, source_type, source_id, message, push_price, direction, created_at, received_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT OR IGNORE INTO signals (coin, source_name, source_type, source_id, message, message_hash, push_price, direction, created_at, received_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
 
         for (const signal of signals) {
-          insertStmt.run(
+          const hash = messageHash(signal.coin, source.id, signal.message || '');
+          const result = insertStmt.run(
             signal.coin,
             source.name,
             'website',
             source.id,
             signal.message || '',
+            hash,
             signal.price || null,
             signal.direction || 'neutral',
             now,
             now
           );
+
+          // 重复信号跳过通知
+          if (result.changes === 0) continue;
 
           aggregator.onNewSignal({
             coin: signal.coin,
@@ -144,13 +150,10 @@ async function scrapeSite(source, config) {
       await page.waitForSelector(config.waitSelector, { timeout: 10000 });
     }
 
-    // 根据配置的选择器或脚本提取数据
+    // 根据配置的选择器提取数据（不支持自定义脚本，防止RCE）
     let signals = [];
 
-    if (config.extractScript) {
-      // 自定义提取脚本
-      signals = await page.evaluate(config.extractScript);
-    } else if (config.selector) {
+    if (config.selector) {
       // 用选择器提取文本，再用解析器分析
       const texts = await page.$$eval(config.selector, (elements) =>
         elements.map(el => el.textContent?.trim()).filter(Boolean)

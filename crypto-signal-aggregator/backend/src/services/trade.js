@@ -20,11 +20,15 @@ export class TradeService {
   /**
    * 开模拟仓
    */
-  openSimulatedPosition({ coin, exchange, side, amount, leverage, take_profit_pct, stop_loss_pct }) {
-    // 获取当前价格作为入场价
-    const entryPrice = this.db.prepare(
+  async openSimulatedPosition({ coin, exchange, side, amount, leverage, take_profit_pct, stop_loss_pct }) {
+    // 获取当前价格作为入场价（优先缓存，回退实时API）
+    let entryPrice = this.db.prepare(
       'SELECT current_price FROM coin_aggregations WHERE coin = ?'
     ).get(coin)?.current_price;
+
+    if (!entryPrice || entryPrice <= 0) {
+      entryPrice = await getCoinPrice(coin);
+    }
 
     if (!entryPrice || entryPrice <= 0) {
       throw new Error(`无法获取 ${coin} 当前价格`);
@@ -126,11 +130,17 @@ export class TradeService {
 
     for (const pos of openPositions) {
       try {
-        const currentPrice = this.db.prepare(
+        // 优先从缓存读，失败则实时查询
+        let currentPrice = this.db.prepare(
           'SELECT current_price FROM coin_aggregations WHERE coin = ?'
         ).get(pos.coin)?.current_price;
 
-        if (!currentPrice) continue;
+        if (!currentPrice || currentPrice <= 0) {
+          // 回退：直接调实时API
+          currentPrice = await getCoinPrice(pos.coin);
+        }
+
+        if (!currentPrice || currentPrice <= 0) continue;
 
         // 更新当前价格和盈亏
         const { pnl, pnlPct } = this.calculatePnL(pos, currentPrice);

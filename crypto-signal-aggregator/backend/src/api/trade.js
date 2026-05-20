@@ -5,6 +5,9 @@ export function tradeRoutes(db, aggregator) {
   const router = Router();
   const tradeService = new TradeService(db);
 
+  // 暴露给外部用于关机清理
+  aggregator.tradeService = tradeService;
+
   // === 交易参数设置 ===
 
   // 获取币种的交易设置
@@ -52,7 +55,7 @@ export function tradeRoutes(db, aggregator) {
   });
 
   // 开模拟仓
-  router.post('/positions/open', (req, res) => {
+  router.post('/positions/open', async (req, res) => {
     const { coin, exchange, side, amount, leverage, take_profit_pct, stop_loss_pct } = req.body;
 
     if (!coin || !amount) {
@@ -60,7 +63,7 @@ export function tradeRoutes(db, aggregator) {
     }
 
     try {
-      const position = tradeService.openSimulatedPosition({
+      const position = await tradeService.openSimulatedPosition({
         coin: coin.toUpperCase(),
         exchange: exchange || 'binance',
         side: side || 'long',

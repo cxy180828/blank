@@ -5,9 +5,9 @@ import { Server as SocketIO } from 'socket.io';
 import cors from 'cors';
 import { initDatabase } from './db/index.js';
 import { apiRouter } from './api/index.js';
-import { startTelegramCollector } from './collectors/telegram/index.js';
-import { startScraperCollector } from './collectors/scraper/index.js';
-import { startPriceService } from './services/price.js';
+import { startTelegramCollector, getMonitorReloadInterval } from './collectors/telegram/index.js';
+import { startScraperCollector, closeBrowser } from './collectors/scraper/index.js';
+import { startPriceService, getPriceInterval } from './services/price.js';
 import { SignalAggregator } from './services/signal.js';
 import { logger } from './utils/logger.js';
 
@@ -75,6 +75,46 @@ async function main() {
     logger.info(`服务器启动在 http://localhost:${PORT}`);
     logger.info(`WebSocket 在同一端口`);
   });
+
+  // 优雅关机
+  const shutdown = async (signal) => {
+    logger.info(`收到 ${signal}，正在关闭...`);
+
+    // 清理定时器
+    const priceTimer = getPriceInterval();
+    if (priceTimer) clearTimeout(priceTimer);
+
+    const monitorTimer = getMonitorReloadInterval();
+    if (monitorTimer) clearInterval(monitorTimer);
+
+    if (aggregator.autoAnalyzeInterval) {
+      clearInterval(aggregator.autoAnalyzeInterval);
+    }
+
+    if (aggregator.tradeService?.checkInterval) {
+      clearInterval(aggregator.tradeService.checkInterval);
+    }
+
+    // 关闭浏览器
+    try { await closeBrowser(); } catch {}
+
+    // 关闭HTTP服务器
+    httpServer.close(() => {
+      // 关闭数据库（确保WAL checkpoint）
+      try { db.close(); } catch {}
+      logger.info('关机完成');
+      process.exit(0);
+    });
+
+    // 超时强制退出
+    setTimeout(() => {
+      logger.warn('关机超时，强制退出');
+      process.exit(1);
+    }, 10000);
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 main().catch((err) => {

@@ -10,7 +10,7 @@ export class SignalAggregator {
   constructor(db, io) {
     this.db = db;
     this.io = io;
-    this.aiEngine = new AIEngine();
+    this.aiEngine = new AIEngine(db);
 
     // 自动分析间隔（5分钟）
     this.autoAnalyzeInterval = setInterval(() => {

@@ -32,9 +32,16 @@ export default {
       });
     }
 
-    // 可选：简单的Token验证
+    // 强制Token验证（AUTH_TOKEN 必须在 Worker 环境变量中配置）
+    if (!env.AUTH_TOKEN) {
+      return new Response(JSON.stringify({ error: 'Worker 未配置 AUTH_TOKEN，拒绝服务' }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+
     const authToken = url.searchParams.get('token');
-    if (env.AUTH_TOKEN && authToken !== env.AUTH_TOKEN) {
+    if (authToken !== env.AUTH_TOKEN) {
       return new Response(JSON.stringify({ error: '未授权' }), {
         status: 401,
         headers: { 'Content-Type': 'application/json' }
