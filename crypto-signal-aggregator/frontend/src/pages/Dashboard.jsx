@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { socket } from '../lib/socket.js';
-import { getCoins, getSignals } from '../lib/api.js';
-import dayjs from 'dayjs';
+import { getCoins, getSignals, getErrorMessage } from '../lib/api.js';
+import { formatTime, formatDateTime } from '../lib/dayjs.js';
 
 export default function Dashboard() {
   const [coins, setCoins] = useState([]);
   const [signals, setSignals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const signalListRef = useRef(null);
   const priceBufferRef = useRef({}); // 缓冲价格更新，避免频繁re-render
 
@@ -95,8 +96,10 @@ export default function Dashboard() {
       ]);
       setCoins(coinsRes.data.coins || []);
       setSignals(signalsRes.data.signals || []);
+      setError(null);
     } catch (err) {
       console.error('加载数据失败:', err);
+      setError(err.zhMessage || getErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -108,6 +111,18 @@ export default function Dashboard() {
         <div className="flex flex-col items-center gap-3">
           <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
           <span className="text-gray-400">加载数据中...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (error && coins.length === 0) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="card text-center p-6 max-w-md">
+          <p className="text-yellow-400 mb-2">⚠️ {error}</p>
+          <p className="text-gray-500 text-sm mb-4">页面可以正常浏览，等待后端服务或数据就绪</p>
+          <button onClick={loadData} className="btn-primary text-sm">重新加载</button>
         </div>
       </div>
     );
@@ -211,7 +226,7 @@ const CoinRow = React.memo(function CoinRow({ coin }) {
         )}
       </td>
       <td className="text-right text-gray-400 text-xs px-2">
-        {coin.last_seen_at ? dayjs(coin.last_seen_at).format('HH:mm:ss') : '-'}
+        {coin.last_seen_at ? formatTime(coin.last_seen_at) : '-'}
       </td>
     </tr>
   );
@@ -231,7 +246,7 @@ const SignalCard = React.memo(function SignalCard({ signal }) {
       <div className="text-xs text-gray-400 flex items-center gap-2">
         <span>{signal.source_type === 'telegram' ? '💬' : '🌐'} {signal.source_name}</span>
         <span>·</span>
-        <span>{dayjs(signal.created_at).format('HH:mm:ss')}</span>
+        <span>{formatTime(signal.created_at)}</span>
       </div>
       {signal.message && (
         <p className="text-xs text-gray-300 mt-1 line-clamp-2">{signal.message}</p>

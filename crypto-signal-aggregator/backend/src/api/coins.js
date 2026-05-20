@@ -36,7 +36,7 @@ export function coinRoutes(db, aggregator) {
     ).get(coinUpper);
 
     if (!aggregation) {
-      return res.status(404).json({ error: '币种未找到' });
+      return res.status(404).json({ error: `币种 ${coinUpper} 暂无数据，等待信号采集` });
     }
 
     // 获取该币的所有信号源
@@ -68,7 +68,7 @@ export function coinRoutes(db, aggregator) {
       const result = await aggregator.analyzeCoins(coin.toUpperCase());
       res.json(result);
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: `AI分析失败: ${err.message}` });
     }
   });
 

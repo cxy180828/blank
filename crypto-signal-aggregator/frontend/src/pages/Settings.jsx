@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { getSources, addSource, deleteSource, aiTest, saveSettingsBatch, getSettings } from '../lib/api.js';
+import { getSources, addSource, deleteSource, aiTest, saveSettingsBatch, getSettings, getErrorMessage } from '../lib/api.js';
 
 export default function Settings() {
   const [tab, setTab] = useState('sources');
@@ -32,7 +32,7 @@ export default function Settings() {
       await addSource(newSource);
       setNewSource({ name: '', type: 'telegram', config: {} });
       loadSources();
-    } catch (err) { alert('添加失败: ' + err.message); }
+    } catch (err) { alert('添加失败: ' + (err.zhMessage || '请检查输入')); }
   }
 
   async function handleDeleteSource(id) {
@@ -54,7 +54,7 @@ export default function Settings() {
     try {
       await saveSettingsBatch(newSettings);
       alert('设置已保存');
-    } catch (err) { alert('保存失败'); }
+    } catch (err) { alert('保存失败: ' + (err.zhMessage || '请稍后重试')); }
   }
 
   const tabs = [

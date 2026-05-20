@@ -11,8 +11,12 @@ export function aiRoutes(db, aggregator) {
     const coinUpper = coin.toUpperCase();
 
     try {
-      // 获取该币的聚合数据
       const aggregation = db.prepare('SELECT * FROM coin_aggregations WHERE coin = ?').get(coinUpper);
+
+      if (!aggregation) {
+        return res.status(404).json({ error: `币种 ${coinUpper} 暂无信号数据，无法分析` });
+      }
+
       const signals = db.prepare(
         'SELECT * FROM signals WHERE coin = ? ORDER BY created_at DESC LIMIT 50'
       ).all(coinUpper);
@@ -23,7 +27,6 @@ export function aiRoutes(db, aggregator) {
         GROUP BY source_name
       `).all(coinUpper);
 
-      // 调用AI分析
       const analysis = await aiEngine.analyzeCoin({
         coin: coinUpper,
         aggregation,
@@ -32,7 +35,6 @@ export function aiRoutes(db, aggregator) {
         currentPrice: aggregation?.current_price
       });
 
-      // 更新数据库
       db.prepare(`
         UPDATE coin_aggregations SET
           ai_score = ?, ai_suggestion = ?, ai_updated_at = ?
@@ -41,7 +43,12 @@ export function aiRoutes(db, aggregator) {
 
       res.json(analysis);
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      const msg = err.message.includes('API Key')
+        ? 'AI API Key 未配置，请在设置页面填入'
+        : err.message.includes('timeout')
+          ? 'AI 分析超时，请稍后重试'
+          : `AI 分析失败: ${err.message}`;
+      res.status(500).json({ error: msg });
     }
   });
 
@@ -54,6 +61,10 @@ export function aiRoutes(db, aggregator) {
         SELECT coin FROM coin_aggregations
         ORDER BY total_mentions DESC LIMIT ?
       `).all(limit);
+
+      if (topCoins.length === 0) {
+        return res.json({ results: [], message: '暂无币种数据可分析' });
+      }
 
       const results = [];
       for (const { coin } of topCoins) {
@@ -76,13 +87,13 @@ export function aiRoutes(db, aggregator) {
 
           results.push({ coin, ...analysis });
         } catch (err) {
-          results.push({ coin, error: err.message });
+          results.push({ coin, error: `分析失败: ${err.message}` });
         }
       }
 
       res.json({ results });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: `批量分析失败: ${err.message}` });
     }
   });
 
@@ -90,9 +101,14 @@ export function aiRoutes(db, aggregator) {
   router.post('/test', async (req, res) => {
     try {
       const result = await aiEngine.test();
-      res.json({ success: true, result });
+      res.json({ success: true, result, message: 'AI 连接测试成功' });
     } catch (err) {
-      res.status(500).json({ success: false, error: err.message });
+      const msg = err.message.includes('API Key')
+        ? 'API Key 未配置或无效，请检查设置'
+        : err.message.includes('timeout')
+          ? '连接超时，请检查网络或代理配置'
+          : `连接失败: ${err.message}`;
+      res.status(500).json({ success: false, error: msg });
     }
   });
 

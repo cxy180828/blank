@@ -10,6 +10,7 @@ import { startScraperCollector, closeBrowser } from './collectors/scraper/index.
 import { startPriceService, getPriceInterval } from './services/price.js';
 import { SignalAggregator } from './services/signal.js';
 import { logger } from './utils/logger.js';
+import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 
 const PORT = process.env.PORT || 3000;
 
@@ -35,52 +36,61 @@ async function main() {
   // 注册API路由
   app.use('/api', apiRouter(db, aggregator));
 
+  // 404 处理（放在路由之后）
+  app.use('/api/*', notFoundHandler);
+
+  // 全局错误处理（放在最后）
+  app.use(errorHandler);
+
   // WebSocket连接
   io.on('connection', (socket) => {
     logger.info(`客户端连接: ${socket.id}`);
-
-    // 发送当前聚合数据
     socket.emit('snapshot', aggregator.getSnapshot());
-
     socket.on('disconnect', () => {
       logger.info(`客户端断开: ${socket.id}`);
     });
   });
 
-  // 启动采集器（根据配置）
+  // ====== 采集器启动（全部优雅降级，任何一个失败不影响服务） ======
+
+  // Telegram采集器
   try {
     if (process.env.TELEGRAM_API_ID && process.env.TELEGRAM_API_ID !== 'your_api_id') {
       await startTelegramCollector(db, aggregator);
       logger.info('Telegram 采集器已启动');
     } else {
-      logger.warn('Telegram 未配置，跳过启动');
+      logger.info('Telegram 未配置，跳过（可在设置页面配置后重启）');
     }
   } catch (err) {
-    logger.error('Telegram 采集器启动失败:', err.message);
+    logger.warn(`Telegram 采集器启动失败: ${err.message}（服务继续运行）`);
   }
 
+  // 网站爬虫
   try {
     await startScraperCollector(db, aggregator);
     logger.info('网站爬虫采集器已启动');
   } catch (err) {
-    logger.error('爬虫采集器启动失败:', err.message);
+    logger.warn(`爬虫采集器启动失败: ${err.message}（服务继续运行）`);
   }
 
-  // 启动价格服务
-  startPriceService(db, aggregator);
-  logger.info('价格服务已启动');
+  // 价格服务（即使交易所API未配置也能启动，只是获取不到价格）
+  try {
+    startPriceService(db, aggregator);
+    logger.info('价格服务已启动');
+  } catch (err) {
+    logger.warn(`价格服务启动失败: ${err.message}（服务继续运行）`);
+  }
 
   // 启动服务器
   httpServer.listen(PORT, () => {
     logger.info(`服务器启动在 http://localhost:${PORT}`);
-    logger.info(`WebSocket 在同一端口`);
+    logger.info('所有API均可正常访问，即使采集器未配置');
   });
 
   // 优雅关机
   const shutdown = async (signal) => {
     logger.info(`收到 ${signal}，正在关闭...`);
 
-    // 清理定时器
     const priceTimer = getPriceInterval();
     if (priceTimer) clearTimeout(priceTimer);
 
@@ -95,18 +105,14 @@ async function main() {
       clearInterval(aggregator.tradeService.checkInterval);
     }
 
-    // 关闭浏览器
     try { await closeBrowser(); } catch {}
 
-    // 关闭HTTP服务器
     httpServer.close(() => {
-      // 关闭数据库（确保WAL checkpoint）
       try { db.close(); } catch {}
       logger.info('关机完成');
       process.exit(0);
     });
 
-    // 超时强制退出
     setTimeout(() => {
       logger.warn('关机超时，强制退出');
       process.exit(1);

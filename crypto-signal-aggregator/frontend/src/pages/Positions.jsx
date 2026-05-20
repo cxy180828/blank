@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { getPositions, closePosition } from '../lib/api.js';
+import { getPositions, closePosition, getErrorMessage } from '../lib/api.js';
 import { socket } from '../lib/socket.js';
-import dayjs from 'dayjs';
+import { formatDateShort } from '../lib/dayjs.js';
 
 export default function Positions() {
   const [openPos, setOpenPos] = useState([]);
@@ -54,7 +54,7 @@ export default function Positions() {
       await closePosition(id, 'manual');
       loadPositions();
     } catch (err) {
-      alert('平仓失败: ' + err.message);
+      alert('平仓失败: ' + (err.zhMessage || err.response?.data?.error || '操作失败'));
     }
   }
 
@@ -120,7 +120,7 @@ export default function Positions() {
                   {pos.pnl_pct >= 0 ? '+' : ''}{pos.pnl_pct?.toFixed(1)}%
                 </td>
                 <td className="text-right text-xs text-gray-400">
-                  {dayjs(pos.opened_at).format('MM-DD HH:mm')}
+                  {formatDateShort(pos.opened_at)}
                 </td>
                 {tab === 'open' && (
                   <td className="text-center">

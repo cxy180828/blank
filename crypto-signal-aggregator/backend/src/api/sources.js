@@ -14,7 +14,7 @@ export function sourceRoutes(db) {
     const { id, name, type, config } = req.body;
 
     if (!name || !type) {
-      return res.status(400).json({ error: '缺少必填字段: name, type' });
+      return res.status(400).json({ error: '缺少必填字段: 名称(name)和类型(type)' });
     }
 
     const sourceId = id || `${type}_${Date.now()}`;

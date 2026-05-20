@@ -43,7 +43,7 @@ export function signalRoutes(db, aggregator) {
     const { coin, source_name, source_type, message, push_price, direction } = req.body;
 
     if (!coin || !source_name) {
-      return res.status(400).json({ error: '缺少必填字段: coin, source_name' });
+      return res.status(400).json({ error: '缺少必填字段: 币种(coin)和来源名称(source_name)' });
     }
 
     const now = Date.now();

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { getCoinDetail, aiAnalyze, openPosition } from '../lib/api.js';
-import dayjs from 'dayjs';
+import { getCoinDetail, aiAnalyze, openPosition, getErrorMessage } from '../lib/api.js';
+import { formatDateShort, formatDateTime } from '../lib/dayjs.js';
 
 export default function CoinDetail() {
   const { coin } = useParams();
@@ -51,7 +51,7 @@ export default function CoinDetail() {
       const res = await aiAnalyze(coin);
       setAnalysis(res.data);
     } catch (err) {
-      alert('AI分析失败: ' + (err.response?.data?.error || err.message));
+      alert('AI分析失败: ' + (err.response?.data?.error || err.zhMessage || '请检查AI配置'));
     } finally {
       setAnalyzing(false);
     }
@@ -66,7 +66,7 @@ export default function CoinDetail() {
       });
       alert('模拟仓已开');
     } catch (err) {
-      alert('开仓失败: ' + (err.response?.data?.error || err.message));
+      alert('开仓失败: ' + (err.response?.data?.error || err.zhMessage || '请检查价格服务'));
     }
   }
 
@@ -96,8 +96,8 @@ export default function CoinDetail() {
           <div className="space-y-2">
             <div className="flex justify-between"><span className="text-gray-400">总提及</span><span className="font-bold">{data.total_mentions}</span></div>
             <div className="flex justify-between"><span className="text-gray-400">来源数</span><span className="font-bold">{data.source_count}</span></div>
-            <div className="flex justify-between"><span className="text-gray-400">首次发现</span><span>{data.first_seen_at ? dayjs(data.first_seen_at).format('MM-DD HH:mm') : '-'}</span></div>
-            <div className="flex justify-between"><span className="text-gray-400">最后提及</span><span>{data.last_seen_at ? dayjs(data.last_seen_at).format('MM-DD HH:mm') : '-'}</span></div>
+            <div className="flex justify-between"><span className="text-gray-400">首次发现</span><span>{data.first_seen_at ? formatDateShort(data.first_seen_at) : '-'}</span></div>
+            <div className="flex justify-between"><span className="text-gray-400">最后提及</span><span>{data.last_seen_at ? formatDateShort(data.last_seen_at) : '-'}</span></div>
             <div className="flex justify-between"><span className="text-gray-400">首次推送价</span><span className="font-mono">${formatPrice(data.first_price)}</span></div>
           </div>
         </div>
@@ -193,7 +193,7 @@ export default function CoinDetail() {
               <div key={i} className="p-2 bg-gray-700/50 rounded text-sm">
                 <div className="flex justify-between text-xs text-gray-400 mb-1">
                   <span>{s.source_name}</span>
-                  <span>{dayjs(s.created_at).format('MM-DD HH:mm:ss')}</span>
+                  <span>{formatDateTime(s.created_at)}</span>
                 </div>
                 {s.message && <p className="text-gray-300 text-xs line-clamp-2">{s.message}</p>}
               </div>

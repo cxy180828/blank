@@ -31,7 +31,7 @@ export function tradeRoutes(db, aggregator) {
     } = req.body;
 
     if (!coin || !amount) {
-      return res.status(400).json({ error: '缺少必填字段: coin, amount' });
+      return res.status(400).json({ error: '缺少必填字段: 币种(coin)和金额(amount)' });
     }
 
     const now = Date.now();
@@ -59,7 +59,7 @@ export function tradeRoutes(db, aggregator) {
     const { coin, exchange, side, amount, leverage, take_profit_pct, stop_loss_pct } = req.body;
 
     if (!coin || !amount) {
-      return res.status(400).json({ error: '缺少必填字段' });
+      return res.status(400).json({ error: '缺少必填字段: 币种和金额不能为空' });
     }
 
     try {
@@ -74,7 +74,7 @@ export function tradeRoutes(db, aggregator) {
       });
       res.json({ position, message: '模拟仓已开' });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: `开仓失败: ${err.message}` });
     }
   });
 
@@ -87,7 +87,7 @@ export function tradeRoutes(db, aggregator) {
       const result = tradeService.closeSimulatedPosition(Number(id), reason);
       res.json(result);
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: `平仓失败: ${err.message}` });
     }
   });
 

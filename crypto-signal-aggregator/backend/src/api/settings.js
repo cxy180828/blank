@@ -22,7 +22,7 @@ export function settingsRoutes(db) {
     const { key } = req.params;
     const row = db.prepare('SELECT value FROM ai_config WHERE key = ?').get(key);
     if (!row) {
-      return res.status(404).json({ error: '设置不存在' });
+      return res.status(404).json({ error: '该设置项不存在' });
     }
     try {
       res.json({ key, value: JSON.parse(row.value) });
@@ -48,7 +48,7 @@ export function settingsRoutes(db) {
   router.post('/batch', (req, res) => {
     const { settings } = req.body;
     if (!settings || typeof settings !== 'object') {
-      return res.status(400).json({ error: '无效的设置数据' });
+      return res.status(400).json({ error: '无效的设置数据，请传入对象格式' });
     }
 
     const stmt = db.prepare('INSERT OR REPLACE INTO ai_config (key, value) VALUES (?, ?)');
