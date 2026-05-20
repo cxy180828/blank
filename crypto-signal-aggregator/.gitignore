@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build/
+.env
+*.db
+data/
+.telegram-session/
+*.session
+.puppeteer-cache/

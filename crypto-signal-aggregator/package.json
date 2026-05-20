@@ -1,0 +1,20 @@
+{
+  "name": "crypto-signal-aggregator",
+  "version": "1.0.0",
+  "description": "加密货币异动信号聚合工具 - Telegram群+网站爬虫信号采集、AI评分分析、交易辅助",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:backend": "npm run dev --workspace=backend",
+    "dev:frontend": "npm run dev --workspace=frontend",
+    "build": "npm run build --workspace=frontend",
+    "start": "npm run start --workspace=backend"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}
