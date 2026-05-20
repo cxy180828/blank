@@ -12,5 +12,21 @@ export default defineConfig({
         ws: true
       }
     }
+  },
+  build: {
+    // 代码分割策略
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-utils': ['axios', 'dayjs', 'socket.io-client'],
+          'vendor-charts': ['recharts']
+        }
+      }
+    },
+    // 压缩
+    minify: 'esbuild',
+    // chunk 大小警告阈值
+    chunkSizeWarningLimit: 500
   }
 });

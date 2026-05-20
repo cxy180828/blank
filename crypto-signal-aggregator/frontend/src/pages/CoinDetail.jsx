@@ -20,6 +20,10 @@ export default function CoinDetail() {
   });
 
   useEffect(() => {
+    // 切换币种时重置状态，避免显示旧数据
+    setLoading(true);
+    setData(null);
+    setAnalysis(null);
     loadCoinData();
   }, [coin]);
 

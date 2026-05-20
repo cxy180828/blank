@@ -1,15 +1,38 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { getPositions, closePosition } from '../lib/api.js';
+import { socket } from '../lib/socket.js';
 import dayjs from 'dayjs';
 
 export default function Positions() {
   const [openPos, setOpenPos] = useState([]);
   const [closedPos, setClosedPos] = useState([]);
   const [tab, setTab] = useState('open');
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => { loadPositions(); }, []);
 
-  async function loadPositions() {
+  // 每次价格更新时刷新仓位数据（仓位的PnL需要最新价格）
+  useEffect(() => {
+    let refreshTimer = null;
+
+    const handlePriceUpdate = () => {
+      // 节流：最多每10秒刷新一次
+      if (!refreshTimer) {
+        refreshTimer = setTimeout(() => {
+          if (tab === 'open') loadPositions();
+          refreshTimer = null;
+        }, 10000);
+      }
+    };
+
+    socket.on('price_update', handlePriceUpdate);
+    return () => {
+      socket.off('price_update', handlePriceUpdate);
+      if (refreshTimer) clearTimeout(refreshTimer);
+    };
+  }, [tab]);
+
+  const loadPositions = useCallback(async () => {
     try {
       const [openRes, closedRes] = await Promise.all([
         getPositions('open'),
@@ -19,8 +42,10 @@ export default function Positions() {
       setClosedPos(closedRes.data.positions || []);
     } catch (err) {
       console.error(err);
+    } finally {
+      setLoading(false);
     }
-  }
+  }, []);
 
 
   async function handleClose(id) {
@@ -34,6 +59,14 @@ export default function Positions() {
   }
 
   const positions = tab === 'open' ? openPos : closedPos;
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-5xl mx-auto">

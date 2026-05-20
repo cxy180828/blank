@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { socket } from '../lib/socket.js';
 import { getCoins, getSignals } from '../lib/api.js';
@@ -9,6 +9,7 @@ export default function Dashboard() {
   const [signals, setSignals] = useState([]);
   const [loading, setLoading] = useState(true);
   const signalListRef = useRef(null);
+  const priceBufferRef = useRef({}); // 缓冲价格更新，避免频繁re-render
 
   // 初始加载
   useEffect(() => {
@@ -17,15 +18,14 @@ export default function Dashboard() {
 
   // WebSocket 实时更新
   useEffect(() => {
-    socket.on('snapshot', (data) => {
+    const handleSnapshot = (data) => {
       setCoins(data.coins || []);
       setSignals(data.recentSignals || []);
       setLoading(false);
-    });
+    };
 
-    socket.on('new_signal', (signal) => {
+    const handleNewSignal = (signal) => {
       setSignals(prev => [signal, ...prev].slice(0, 100));
-      // 更新对应币种的提及次数
       setCoins(prev => {
         const idx = prev.findIndex(c => c.coin === signal.coin);
         if (idx >= 0) {
@@ -35,34 +35,59 @@ export default function Dashboard() {
         }
         return [{ coin: signal.coin, total_mentions: 1, source_count: 1, last_seen_at: signal.created_at }, ...prev];
       });
-    });
+    };
 
-    socket.on('price_update', (prices) => {
-      setCoins(prev => prev.map(c => {
-        if (prices[c.coin]) {
-          const newPrice = prices[c.coin];
-          const pct = c.first_price > 0 ? ((newPrice - c.first_price) / c.first_price * 100) : 0;
-          return { ...c, current_price: newPrice, price_change_pct: pct };
-        }
-        return c;
-      }));
-    });
+    // 价格更新使用缓冲 + requestAnimationFrame 避免频繁渲染
+    const handlePriceUpdate = (prices) => {
+      Object.assign(priceBufferRef.current, prices);
+      // 使用 RAF 合并连续的价格更新
+      if (!priceBufferRef.current._rafId) {
+        priceBufferRef.current._rafId = requestAnimationFrame(() => {
+          const buffered = { ...priceBufferRef.current };
+          delete buffered._rafId;
+          priceBufferRef.current = {};
 
-    socket.on('analysis_update', (data) => {
+          setCoins(prev => {
+            let changed = false;
+            const updated = prev.map(c => {
+              if (buffered[c.coin] && buffered[c.coin] !== c.current_price) {
+                changed = true;
+                const newPrice = buffered[c.coin];
+                const pct = c.first_price > 0 ? ((newPrice - c.first_price) / c.first_price * 100) : 0;
+                return { ...c, current_price: newPrice, price_change_pct: pct };
+              }
+              return c;
+            });
+            return changed ? updated : prev; // 没变化就不更新引用
+          });
+        });
+      }
+    };
+
+    const handleAnalysisUpdate = (data) => {
       setCoins(prev => prev.map(c =>
         c.coin === data.coin ? { ...c, ai_score: data.score, ai_suggestion: data.suggestion } : c
       ));
-    });
+    };
+
+    socket.on('snapshot', handleSnapshot);
+    socket.on('new_signal', handleNewSignal);
+    socket.on('price_update', handlePriceUpdate);
+    socket.on('analysis_update', handleAnalysisUpdate);
 
     return () => {
-      socket.off('snapshot');
-      socket.off('new_signal');
-      socket.off('price_update');
-      socket.off('analysis_update');
+      socket.off('snapshot', handleSnapshot);
+      socket.off('new_signal', handleNewSignal);
+      socket.off('price_update', handlePriceUpdate);
+      socket.off('analysis_update', handleAnalysisUpdate);
+      // 清理 RAF
+      if (priceBufferRef.current._rafId) {
+        cancelAnimationFrame(priceBufferRef.current._rafId);
+      }
     };
   }, []);
 
-  async function loadData() {
+  const loadData = useCallback(async () => {
     try {
       const [coinsRes, signalsRes] = await Promise.all([
         getCoins({ sort: 'last_seen_at', limit: 50 }),
@@ -75,25 +100,15 @@ export default function Dashboard() {
     } finally {
       setLoading(false);
     }
-  }
-
-  function getScoreColor(score) {
-    if (score >= 80) return 'text-green-400';
-    if (score >= 60) return 'text-yellow-400';
-    if (score >= 30) return 'text-orange-400';
-    return 'text-gray-400';
-  }
-
-  function getPriceColor(pct) {
-    if (pct > 0) return 'text-green-400';
-    if (pct < 0) return 'text-red-400';
-    return 'text-gray-400';
-  }
+  }, []);
 
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="text-gray-400 text-lg">加载中...</div>
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
+          <span className="text-gray-400">加载数据中...</span>
+        </div>
       </div>
     );
   }
@@ -123,37 +138,7 @@ export default function Dashboard() {
               </thead>
               <tbody>
                 {coins.map((coin) => (
-                  <tr key={coin.coin} className="border-b border-gray-700/50 hover:bg-gray-700/30 transition-colors">
-                    <td className="py-2 px-2">
-                      <Link to={`/coin/${coin.coin}`} className="font-bold text-white hover:text-primary transition-colors">
-                        {coin.coin}
-                      </Link>
-                    </td>
-                    <td className="text-center">
-                      <span className="bg-primary/20 text-primary px-2 py-0.5 rounded-full text-xs font-bold">
-                        {coin.total_mentions}
-                      </span>
-                    </td>
-                    <td className="text-center text-gray-300">{coin.source_count}</td>
-                    <td className="text-right font-mono text-gray-200">
-                      {coin.current_price ? `$${formatPrice(coin.current_price)}` : '-'}
-                    </td>
-                    <td className={`text-right font-mono ${getPriceColor(coin.price_change_pct)}`}>
-                      {coin.price_change_pct ? `${coin.price_change_pct > 0 ? '+' : ''}${coin.price_change_pct.toFixed(1)}%` : '-'}
-                    </td>
-                    <td className="text-center">
-                      {coin.ai_score != null ? (
-                        <span className={`font-bold ${getScoreColor(coin.ai_score)}`}>
-                          {coin.ai_score}
-                        </span>
-                      ) : (
-                        <span className="text-gray-500">-</span>
-                      )}
-                    </td>
-                    <td className="text-right text-gray-400 text-xs px-2">
-                      {coin.last_seen_at ? dayjs(coin.last_seen_at).format('HH:mm:ss') : '-'}
-                    </td>
-                  </tr>
+                  <CoinRow key={coin.coin} coin={coin} />
                 ))}
                 {coins.length === 0 && (
                   <tr>
@@ -181,30 +166,7 @@ export default function Dashboard() {
 
           <div className="flex-1 overflow-y-auto space-y-2" ref={signalListRef}>
             {signals.map((signal, idx) => (
-              <div key={`${signal.coin}-${signal.created_at}-${idx}`}
-                className="p-3 bg-gray-700/50 rounded-lg border-l-4 border-primary/50 hover:border-primary transition-colors">
-                <div className="flex items-center justify-between mb-1">
-                  <Link to={`/coin/${signal.coin}`} className="font-bold text-white hover:text-primary">
-                    {signal.coin}
-                  </Link>
-                  <span className={signal.direction === 'up' ? 'badge-up' : signal.direction === 'down' ? 'badge-down' : 'badge-neutral'}>
-                    {signal.direction === 'up' ? '📈 涨' : signal.direction === 'down' ? '📉 跌' : '⚡ 异动'}
-                  </span>
-                </div>
-                <div className="text-xs text-gray-400 flex items-center gap-2">
-                  <span>{signal.source_type === 'telegram' ? '💬' : '🌐'} {signal.source_name}</span>
-                  <span>·</span>
-                  <span>{dayjs(signal.created_at).format('HH:mm:ss')}</span>
-                </div>
-                {signal.message && (
-                  <p className="text-xs text-gray-300 mt-1 line-clamp-2">{signal.message}</p>
-                )}
-                {signal.push_price && (
-                  <span className="text-xs text-gray-400 mt-1 inline-block">
-                    推送价: ${formatPrice(signal.push_price)}
-                  </span>
-                )}
-              </div>
+              <SignalCard key={`${signal.coin}-${signal.created_at}-${idx}`} signal={signal} />
             ))}
             {signals.length === 0 && (
               <div className="text-center py-8 text-gray-500">
@@ -217,6 +179,71 @@ export default function Dashboard() {
     </div>
   );
 }
+
+// 抽离为独立组件，避免整个列表re-render
+const CoinRow = React.memo(function CoinRow({ coin }) {
+  return (
+    <tr className="border-b border-gray-700/50 hover:bg-gray-700/30 transition-colors">
+      <td className="py-2 px-2">
+        <Link to={`/coin/${coin.coin}`} className="font-bold text-white hover:text-primary transition-colors">
+          {coin.coin}
+        </Link>
+      </td>
+      <td className="text-center">
+        <span className="bg-primary/20 text-primary px-2 py-0.5 rounded-full text-xs font-bold">
+          {coin.total_mentions}
+        </span>
+      </td>
+      <td className="text-center text-gray-300">{coin.source_count}</td>
+      <td className="text-right font-mono text-gray-200">
+        {coin.current_price ? `$${formatPrice(coin.current_price)}` : '-'}
+      </td>
+      <td className={`text-right font-mono ${coin.price_change_pct > 0 ? 'text-green-400' : coin.price_change_pct < 0 ? 'text-red-400' : 'text-gray-400'}`}>
+        {coin.price_change_pct ? `${coin.price_change_pct > 0 ? '+' : ''}${coin.price_change_pct.toFixed(1)}%` : '-'}
+      </td>
+      <td className="text-center">
+        {coin.ai_score != null ? (
+          <span className={`font-bold ${coin.ai_score >= 80 ? 'text-green-400' : coin.ai_score >= 60 ? 'text-yellow-400' : coin.ai_score >= 30 ? 'text-orange-400' : 'text-gray-400'}`}>
+            {coin.ai_score}
+          </span>
+        ) : (
+          <span className="text-gray-500">-</span>
+        )}
+      </td>
+      <td className="text-right text-gray-400 text-xs px-2">
+        {coin.last_seen_at ? dayjs(coin.last_seen_at).format('HH:mm:ss') : '-'}
+      </td>
+    </tr>
+  );
+});
+
+const SignalCard = React.memo(function SignalCard({ signal }) {
+  return (
+    <div className="p-3 bg-gray-700/50 rounded-lg border-l-4 border-primary/50 hover:border-primary transition-colors">
+      <div className="flex items-center justify-between mb-1">
+        <Link to={`/coin/${signal.coin}`} className="font-bold text-white hover:text-primary">
+          {signal.coin}
+        </Link>
+        <span className={signal.direction === 'up' ? 'badge-up' : signal.direction === 'down' ? 'badge-down' : 'badge-neutral'}>
+          {signal.direction === 'up' ? '📈 涨' : signal.direction === 'down' ? '📉 跌' : '⚡ 异动'}
+        </span>
+      </div>
+      <div className="text-xs text-gray-400 flex items-center gap-2">
+        <span>{signal.source_type === 'telegram' ? '💬' : '🌐'} {signal.source_name}</span>
+        <span>·</span>
+        <span>{dayjs(signal.created_at).format('HH:mm:ss')}</span>
+      </div>
+      {signal.message && (
+        <p className="text-xs text-gray-300 mt-1 line-clamp-2">{signal.message}</p>
+      )}
+      {signal.push_price && (
+        <span className="text-xs text-gray-400 mt-1 inline-block">
+          推送价: ${formatPrice(signal.push_price)}
+        </span>
+      )}
+    </div>
+  );
+});
 
 function formatPrice(price) {
   if (!price) return '0';

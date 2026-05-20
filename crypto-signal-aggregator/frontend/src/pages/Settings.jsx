@@ -5,19 +5,24 @@ export default function Settings() {
   const [tab, setTab] = useState('sources');
   const [sources, setSources] = useState([]);
   const [settings, setSettings] = useState({});
+  const [settingsVersion, setSettingsVersion] = useState(0); // 用于强制刷新表单
   const [aiStatus, setAiStatus] = useState(null);
   const [newSource, setNewSource] = useState({ name: '', type: 'telegram', config: {} });
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    loadSources();
-    loadSettings();
+    Promise.all([loadSources(), loadSettings()]).finally(() => setLoading(false));
   }, []);
 
   async function loadSources() {
     try { const res = await getSources(); setSources(res.data.sources || []); } catch {}
   }
   async function loadSettings() {
-    try { const res = await getSettings(); setSettings(res.data.settings || {}); } catch {}
+    try {
+      const res = await getSettings();
+      setSettings(res.data.settings || {});
+      setSettingsVersion(v => v + 1); // 触发表单重新渲染
+    } catch {}
   }
 
 
@@ -63,6 +68,13 @@ export default function Settings() {
     <div className="max-w-4xl mx-auto">
       <h2 className="text-xl font-bold mb-6">⚙️ 设置</h2>
 
+      {loading && (
+        <div className="flex items-center justify-center h-32">
+          <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
+        </div>
+      )}
+
+      {!loading && <>
       {/* Tab导航 */}
       <div className="flex gap-2 mb-6 border-b border-gray-700 pb-2">
         {tabs.map(t => (
@@ -134,7 +146,7 @@ export default function Settings() {
 
       {/* AI配置 */}
       {tab === 'ai' && (
-        <div className="card space-y-4">
+        <div className="card space-y-4" key={`ai-${settingsVersion}`}>
           <h3 className="font-bold">AI模型配置</h3>
           <p className="text-sm text-gray-400">选择AI模型，填入API Key。支持DeepSeek、OpenAI、Claude、自定义中转站。</p>
 
@@ -187,7 +199,7 @@ export default function Settings() {
 
       {/* 交易参数 */}
       {tab === 'trade' && (
-        <div className="card space-y-4">
+        <div className="card space-y-4" key={`trade-${settingsVersion}`}>
           <h3 className="font-bold">默认交易参数</h3>
           <p className="text-sm text-gray-400">设置默认下单参数，在币种详情页可以单独覆盖。</p>
 
@@ -236,7 +248,7 @@ export default function Settings() {
 
       {/* 代理设置 */}
       {tab === 'proxy' && (
-        <div className="card space-y-4">
+        <div className="card space-y-4" key={`proxy-${settingsVersion}`}>
           <h3 className="font-bold">代理配置</h3>
           <p className="text-sm text-gray-400">配置HTTP/SOCKS5代理或Cloudflare Worker转发，解决IP封禁问题。</p>
 
@@ -265,6 +277,7 @@ export default function Settings() {
           <button onClick={() => handleSaveSettings(settings)} className="btn-primary text-sm">保存</button>
         </div>
       )}
+      </>}
     </div>
   );
 }

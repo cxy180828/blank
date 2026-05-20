@@ -16,6 +16,29 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// 响应拦截器：统一错误处理
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) {
+      // Token无效，提示用户
+      const currentToken = localStorage.getItem('auth_token');
+      if (currentToken) {
+        // token存在但无效
+        console.error('[API] 认证失败，请检查Token');
+      }
+      // 不自动清除token，让用户在设置页面处理
+    }
+    if (error.code === 'ECONNABORTED') {
+      error.message = '请求超时，请稍后重试';
+    }
+    if (!error.response && error.message === 'Network Error') {
+      error.message = '网络连接失败，请检查后端服务';
+    }
+    return Promise.reject(error);
+  }
+);
+
 // === 信号 ===
 export const getSignals = (params) => api.get('/signals', { params });
 export const getCoinSignals = (coin) => api.get(`/signals/coin/${coin}`);
@@ -39,10 +62,10 @@ export const getPositions = (status) => api.get('/trade/positions', { params: { 
 export const openPosition = (data) => api.post('/trade/positions/open', data);
 export const closePosition = (id, reason) => api.post(`/trade/positions/${id}/close`, { reason });
 
-// === AI ===
-export const aiAnalyze = (coin) => api.post(`/ai/analyze/${coin}`);
-export const aiAnalyzeTop = (limit) => api.post('/ai/analyze-top', { limit });
-export const aiTest = () => api.post('/ai/test');
+// === AI（超时设长，AI分析可能需要60s）===
+export const aiAnalyze = (coin) => api.post(`/ai/analyze/${coin}`, {}, { timeout: 90000 });
+export const aiAnalyzeTop = (limit) => api.post('/ai/analyze-top', { limit }, { timeout: 120000 });
+export const aiTest = () => api.post('/ai/test', {}, { timeout: 30000 });
 
 // === 设置 ===
 export const getSettings = () => api.get('/settings');
